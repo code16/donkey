@@ -80,6 +80,52 @@ new #[Title('Repositories')] class extends Component
         $this->dispatch('toast', message: "Auto-review updated for {$repository->full_name}.", variant: 'success');
     }
 
+    public ?int $editingConditionsRepositoryId = null;
+
+    public string $conditionTitleContains = '';
+
+    public string $conditionBodyContains = '';
+
+    public string $conditionMinChangedFiles = '';
+
+    public function editAutoReviewConditions(int $repositoryId): void
+    {
+        $repository = $this->findRepository($repositoryId);
+        Gate::authorize('update', $repository);
+
+        $this->resetValidation();
+        $this->editingConditionsRepositoryId = $repository->id;
+        $this->conditionTitleContains = (string) ($repository->auto_review_conditions['title_contains'] ?? '');
+        $this->conditionBodyContains = (string) ($repository->auto_review_conditions['body_contains'] ?? '');
+        $this->conditionMinChangedFiles = (string) ($repository->auto_review_conditions['min_changed_files'] ?? '');
+
+        $this->dispatch('open-dialog', 'auto-review-conditions');
+    }
+
+    public function saveAutoReviewConditions(): void
+    {
+        $repository = $this->findRepository((int) $this->editingConditionsRepositoryId);
+        Gate::authorize('update', $repository);
+
+        $validated = $this->validate([
+            'conditionTitleContains' => ['nullable', 'string', 'max:255'],
+            'conditionBodyContains' => ['nullable', 'string', 'max:255'],
+            'conditionMinChangedFiles' => ['nullable', 'integer', 'min:1', 'max:10000'],
+        ]);
+
+        $conditions = array_filter([
+            'title_contains' => trim((string) $validated['conditionTitleContains']),
+            'body_contains' => trim((string) $validated['conditionBodyContains']),
+            'min_changed_files' => filled($validated['conditionMinChangedFiles']) ? (int) $validated['conditionMinChangedFiles'] : null,
+        ], filled(...));
+
+        $repository->update(['auto_review_conditions' => $conditions ?: null]);
+        app(\App\Services\Audit\AuditLog::class)->record($this->organization, 'repository.auto_review_changed', $repository, ['auto_review_conditions' => $conditions]);
+
+        $this->dispatch('close-dialog');
+        $this->dispatch('toast', message: "Auto-review conditions updated for {$repository->full_name}.", variant: 'success');
+    }
+
     public function setAutoDocs(int $repositoryId, bool $enabled): void
     {
         $repository = $this->findRepository($repositoryId);
@@ -303,6 +349,9 @@ new #[Title('Repositories')] class extends Component
                                             @else
                                                 <x-ui.badge variant="secondary">Org default</x-ui.badge>
                                             @endif
+                                            @if (filled($repository->auto_review_conditions))
+                                                <x-ui.badge variant="secondary" title="Only pull requests meeting the conditions are reviewed automatically">Conditional</x-ui.badge>
+                                            @endif
                                         </div>
                                     </td>
                                     <td>
@@ -366,6 +415,9 @@ new #[Title('Repositories')] class extends Component
 
                                             @if ($canUpdate)
                                                 <x-ui.separator class="my-1" />
+                                                <x-ui.dropdown-item wire:click="editAutoReviewConditions({{ $repository->id }})" x-on:click="open = false">
+                                                    <x-ui.icon name="git-pull-request" /> Auto-review conditions
+                                                </x-ui.dropdown-item>
                                                 @if ($this->graphAvailable)
                                                     <x-ui.dropdown-item wire:click="rebuildGraph({{ $repository->id }})" x-on:click="open = false">
                                                         <x-ui.icon name="refresh" /> {{ $graph ? 'Rebuild' : 'Build' }} code graph
@@ -393,4 +445,22 @@ new #[Title('Repositories')] class extends Component
                 @endif
             @endif
     </div>
+
+    <x-ui.dialog name="auto-review-conditions" title="Auto-review conditions" description="Pull requests are reviewed automatically only when they meet every condition you fill in. Leave all empty to use the organization's conditions.">
+        <form wire:submit="saveAutoReviewConditions" class="grid gap-4">
+            <x-ui.field label="Title contains" for="conditionTitleContains" error="conditionTitleContains">
+                <x-ui.input id="conditionTitleContains" wire:model="conditionTitleContains" placeholder="Any title" />
+            </x-ui.field>
+            <x-ui.field label="Description contains" for="conditionBodyContains" error="conditionBodyContains">
+                <x-ui.input id="conditionBodyContains" wire:model="conditionBodyContains" placeholder="Any description" />
+            </x-ui.field>
+            <x-ui.field label="At least this many files changed" for="conditionMinChangedFiles" error="conditionMinChangedFiles">
+                <x-ui.input id="conditionMinChangedFiles" type="number" min="1" wire:model="conditionMinChangedFiles" placeholder="Any size" />
+            </x-ui.field>
+            <div class="flex justify-end gap-2">
+                <x-ui.button type="button" variant="outline" x-on:click="$dispatch('close-dialog')">Cancel</x-ui.button>
+                <x-ui.button type="submit"><x-ui.icon name="save" /> Save</x-ui.button>
+            </div>
+        </form>
+    </x-ui.dialog>
 </div>

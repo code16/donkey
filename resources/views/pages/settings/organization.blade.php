@@ -27,6 +27,12 @@ new #[Title('Organization settings')] class extends Component
 
     public bool $autoReviewDefault = true;
 
+    public string $conditionTitleContains = '';
+
+    public string $conditionBodyContains = '';
+
+    public string $conditionMinChangedFiles = '';
+
     public bool $ecoMode = false;
 
     public string $botHandle = '';
@@ -72,6 +78,9 @@ new #[Title('Organization settings')] class extends Component
         $this->name = $this->organization->name;
         $this->riskThreshold = $this->organization->risk_threshold;
         $this->autoReviewDefault = $this->organization->auto_review_default;
+        $this->conditionTitleContains = (string) ($this->organization->auto_review_conditions['title_contains'] ?? '');
+        $this->conditionBodyContains = (string) ($this->organization->auto_review_conditions['body_contains'] ?? '');
+        $this->conditionMinChangedFiles = (string) ($this->organization->auto_review_conditions['min_changed_files'] ?? '');
         $this->ecoMode = $this->organization->eco_mode;
         $this->botHandle = $this->organization->bot_handle;
         $this->autoJoinEnabled = $this->organization->auto_join_enabled;
@@ -215,6 +224,9 @@ new #[Title('Organization settings')] class extends Component
             'name' => ['required', 'string', 'min:2', 'max:80'],
             'riskThreshold' => ['required', 'integer', 'between:0,100'],
             'autoReviewDefault' => ['boolean'],
+            'conditionTitleContains' => ['nullable', 'string', 'max:255'],
+            'conditionBodyContains' => ['nullable', 'string', 'max:255'],
+            'conditionMinChangedFiles' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'ecoMode' => ['boolean'],
             'botHandle' => ['required', 'string', 'max:39', 'regex:/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i'],
             'autoJoinEnabled' => ['boolean'],
@@ -232,6 +244,11 @@ new #[Title('Organization settings')] class extends Component
             'name' => $validated['name'],
             'risk_threshold' => $validated['riskThreshold'],
             'auto_review_default' => $validated['autoReviewDefault'],
+            'auto_review_conditions' => array_filter([
+                'title_contains' => trim((string) $validated['conditionTitleContains']),
+                'body_contains' => trim((string) $validated['conditionBodyContains']),
+                'min_changed_files' => filled($validated['conditionMinChangedFiles']) ? (int) $validated['conditionMinChangedFiles'] : null,
+            ], filled(...)) ?: null,
             'eco_mode' => $validated['ecoMode'],
             'bot_handle' => $validated['botHandle'],
             'auto_join_enabled' => $validated['autoJoinEnabled'],
@@ -339,7 +356,7 @@ new #[Title('Organization settings')] class extends Component
             <section class="grid gap-6 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-10">
                 <div class="grid content-start gap-1">
                     <h2 class="text-base">Reviews</h2>
-                    <p class="text-sm text-muted-foreground">Defaults for every repository. Each one can override auto-review and the risk threshold from the repositories list.</p>
+                    <p class="text-sm text-muted-foreground">Defaults for every repository. Each one can override auto-review, its conditions and the risk threshold from the repositories list.</p>
                 </div>
                 <div class="grid divide-y rounded-xl border bg-card shadow-xs">
                     <label class="flex cursor-pointer items-start justify-between gap-4 p-5">
@@ -349,6 +366,24 @@ new #[Title('Organization settings')] class extends Component
                         </span>
                         <x-ui.switch wire:model="autoReviewDefault" :checked="$autoReviewDefault" :disabled="! $canUpdate" />
                     </label>
+
+                    <div class="grid gap-3 p-5">
+                        <span class="grid gap-1">
+                            <span class="text-sm font-medium">Auto-review conditions</span>
+                            <span class="text-sm text-muted-foreground">Only review pull requests automatically when they meet every condition filled in. Repositories with their own conditions use those instead.</span>
+                        </span>
+                        <div class="grid gap-4 sm:grid-cols-3">
+                            <x-ui.field label="Title contains" for="conditionTitleContains" error="conditionTitleContains">
+                                <x-ui.input id="conditionTitleContains" wire:model="conditionTitleContains" placeholder="Any title" :disabled="! $canUpdate" />
+                            </x-ui.field>
+                            <x-ui.field label="Description contains" for="conditionBodyContains" error="conditionBodyContains">
+                                <x-ui.input id="conditionBodyContains" wire:model="conditionBodyContains" placeholder="Any description" :disabled="! $canUpdate" />
+                            </x-ui.field>
+                            <x-ui.field label="At least N files changed" for="conditionMinChangedFiles" error="conditionMinChangedFiles">
+                                <x-ui.input id="conditionMinChangedFiles" type="number" min="1" wire:model="conditionMinChangedFiles" placeholder="Any size" :disabled="! $canUpdate" />
+                            </x-ui.field>
+                        </div>
+                    </div>
 
                     <label class="flex cursor-pointer items-start justify-between gap-4 p-5">
                         <span class="grid gap-1">
