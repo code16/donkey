@@ -94,6 +94,21 @@ it('caps a file read at 300 lines', function () {
         ->toStartWith('app/Billing.php lines 1-300 of 400');
 });
 
+it('refuses binary files and keeps results valid UTF-8', function () {
+    $directory = storage_path('framework/testing/workspaces/'.$this->repository->id);
+    toolsWorkspace($this->repository);
+    File::put($directory.'/app/font.woff', "wOFF\0\xFF\xFE");
+    File::put($directory.'/app/Legacy.php', "<?php // caf\xE9 latin\n");
+    Process::path($directory)->run(['git', 'add', '.'])->throw();
+    Process::path($directory)->run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '--quiet', '-m', 'binary'])->throw();
+    $sha = trim(Process::path($directory)->run(['git', 'rev-parse', 'HEAD'])->throw()->output());
+    $explorer = codeExplorer($this, $sha);
+
+    expect($explorer->readFile('app/font.woff'))->toBe("app/font.woff is a binary file and can't be read.")
+        ->and(mb_check_encoding($explorer->readFile('app/Legacy.php'), 'UTF-8'))->toBeTrue()
+        ->and(mb_check_encoding($explorer->search('latin'), 'UTF-8'))->toBeTrue();
+});
+
 it('searches the head commit for an exact text', function () {
     $explorer = codeExplorer($this, toolsWorkspace($this->repository));
 
