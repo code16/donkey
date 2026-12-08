@@ -55,7 +55,8 @@ final class ReviewCommand
             $text = (string) preg_replace('/^full-review\b/i', 'full review', trim($matches[1]));
             $phrase = strtolower(rtrim((string) preg_replace('/\s+/', ' ', $text), ' .!'));
 
-            if ($phrase === '') {
+            // Politeness around "help" still asks for the help, but "help me with …" stays a question.
+            if ($phrase === '' || preg_match('/^(please |pls )?help( please| pls| me)?[?]?$/', $phrase) === 1) {
                 return new self(BotCommandType::Help);
             }
 
