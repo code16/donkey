@@ -119,13 +119,23 @@ class Repository extends Model
     }
 
     /**
+     * The auto-review conditions in effect, falling back to the organization's.
+     *
+     * @return array{title_contains?: string, body_contains?: string, min_changed_files?: int}
+     */
+    public function effectiveAutoReviewConditions(): array
+    {
+        return $this->auto_review_conditions ?? $this->organization->auto_review_conditions ?? [];
+    }
+
+    /**
      * Whether a pull request meets every auto-review condition of this repository, falling back to the organization's (none set: always).
      *
      * @param  array<string, mixed>  $pullRequest  The "pull_request" object of a webhook payload.
      */
     public function pullRequestMatchesAutoReviewConditions(array $pullRequest): bool
     {
-        $conditions = $this->auto_review_conditions ?? $this->organization->auto_review_conditions ?? [];
+        $conditions = $this->effectiveAutoReviewConditions();
 
         if (filled($conditions['title_contains'] ?? null) && !str_contains(mb_strtolower((string) ($pullRequest['title'] ?? '')), mb_strtolower($conditions['title_contains']))) {
             return false;

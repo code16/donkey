@@ -24,8 +24,13 @@ beforeEach(function () {
         'full_name' => 'acme/app',
     ]);
 
+    $this->headCommitMessage = 'Add billing';
+    $this->comparisonFiles = null;
+
     Http::fake([
         'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'installation-token'], 201),
+        'api.github.com/repos/acme/app/commits/*' => fn () => Http::response(['commit' => ['message' => $this->headCommitMessage]]),
+        'api.github.com/repos/acme/app/compare/*' => fn () => Http::response(['status' => 'ahead', 'files' => $this->comparisonFiles ?? []]),
         'api.github.com/repos/acme/app/pulls/7' => Http::response(pullRequestPayload($this->repository)),
         'api.github.com/*' => Http::response([], 201),
     ]);
@@ -146,6 +151,37 @@ it('falls back to the organization auto-review conditions', function () {
 
     expect(ReviewRun::count())->toBe(1);
 });
+
+it('does not auto-review commits marked to skip CI', function (string $message) {
+    $this->headCommitMessage = $message;
+
+    processEvent('pull_request', 'synchronize', $this->installation, [
+        'repository' => ['id' => $this->repository->github_id],
+        'pull_request' => pullRequestPayload($this->repository),
+    ]);
+
+    expect(ReviewRun::count())->toBe(0);
+})->with([
+    'skip ci' => ['WIP [skip ci]'],
+    'ci skip' => ['WIP [CI SKIP]'],
+    'trailer' => ["WIP\n\nskip-checks: true"],
+]);
+
+it('counts only the files changed since the last review for the file condition', function (int $filesSinceLastReview, int $expectedRuns) {
+    $this->repository->update(['auto_review_conditions' => ['min_changed_files' => 3]]);
+    PullRequest::factory()->for($this->repository)->create(['number' => 7, 'last_reviewed_sha' => str_repeat('c', 40)]);
+    $this->comparisonFiles = array_map(fn (int $index) => ['filename' => "file{$index}.php"], range(1, $filesSinceLastReview));
+
+    processEvent('pull_request', 'synchronize', $this->installation, [
+        'repository' => ['id' => $this->repository->github_id],
+        'pull_request' => pullRequestPayload($this->repository, ['changed_files' => 20]),
+    ]);
+
+    expect(ReviewRun::where('is_full', false)->count())->toBe($expectedRuns);
+})->with([
+    'enough new files' => [3, 1],
+    'too few new files' => [2, 0],
+]);
 
 it('marks merged pull requests', function () {
     processEvent('pull_request', 'closed', $this->installation, [

@@ -11,7 +11,10 @@ use App\Jobs\CollectFindingFeedback;
 use App\Jobs\GenerateRepositoryDocumentation;
 use App\Jobs\ScanRepositoryDependencies;
 use App\Models\GithubInstallation;
+use App\Models\PullRequest;
+use App\Models\Repository;
 use App\Models\WebhookEvent;
+use App\Services\GitHub\PullRequestClient;
 
 /**
  * Keeps pull requests in sync and starts automatic reviews when new code is pushed.
@@ -23,7 +26,12 @@ class HandlePullRequestEvent
      */
     private const REVIEWABLE_ACTIONS = ['opened', 'reopened', 'synchronize', 'ready_for_review'];
 
-    public function __construct(private SyncPullRequest $syncPullRequest, private StartReview $startReview)
+    /**
+     * Commit message markers GitHub honours to skip CI; auto-review skips them too.
+     */
+    private const SKIP_CI_PATTERN = '/\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks:\s*true$/im';
+
+    public function __construct(private SyncPullRequest $syncPullRequest, private StartReview $startReview, private PullRequestClient $client)
     {
     }
 
@@ -44,7 +52,8 @@ class HandlePullRequestEvent
             && !$pullRequest->is_draft
             && !$pullRequest->auto_review_paused
             && $repository->autoReviewEnabled()
-            && $repository->pullRequestMatchesAutoReviewConditions($payload['pull_request'])
+            && $repository->pullRequestMatchesAutoReviewConditions($this->withIncrementalChangedFiles($repository, $pullRequest, $payload['pull_request']))
+            && !$this->headCommitSkipsCi($pullRequest)
         ) {
             $this->startReview->handle($pullRequest, ReviewTrigger::Auto, $payload['sender']['login'] ?? null);
         }
@@ -68,5 +77,35 @@ class HandlePullRequestEvent
         }
 
         return WebhookEventStatus::Processed;
+    }
+
+    /**
+     * Once a pull request was reviewed, auto-reviews only cover the files changed since, so the file count condition does too.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function withIncrementalChangedFiles(Repository $repository, PullRequest $pullRequest, array $payload): array
+    {
+        if (!isset($repository->effectiveAutoReviewConditions()['min_changed_files']) || $pullRequest->last_reviewed_sha === null || $pullRequest->last_reviewed_sha === $pullRequest->head_sha) {
+            return $payload;
+        }
+
+        // A failed comparison or a force-push (diverged) falls back to the whole pull request, like the review itself.
+        $comparison = rescue(fn () => $this->client->compare($pullRequest, $pullRequest->last_reviewed_sha, $pullRequest->head_sha));
+
+        if (($comparison['status'] ?? null) === 'ahead') {
+            $payload['changed_files'] = count($comparison['files']);
+        }
+
+        return $payload;
+    }
+
+    private function headCommitSkipsCi(PullRequest $pullRequest): bool
+    {
+        // Unknown message: review rather than silently skip.
+        $message = rescue(fn () => $this->client->commitMessage($pullRequest, $pullRequest->head_sha), '');
+
+        return preg_match(self::SKIP_CI_PATTERN, $message) === 1;
     }
 }
