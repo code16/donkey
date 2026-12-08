@@ -61,13 +61,15 @@ it('lets admins update organization settings', function () {
         ->set('riskThreshold', 70)
         ->set('autoReviewDefault', false)
         ->set('botHandle', 'reviewer')
+        ->set('conditionBodyContains', 'that')
         ->call('save')
         ->assertHasNoErrors();
 
     expect($organization->fresh())
         ->risk_threshold->toBe(70)
         ->auto_review_default->toBeFalse()
-        ->bot_handle->toBe('reviewer');
+        ->bot_handle->toBe('reviewer')
+        ->auto_review_conditions->toBe(['body_contains' => 'that']);
 });
 
 it('forbids members from updating organization settings', function () {

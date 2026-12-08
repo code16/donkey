@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
  * @property string $slug
  * @property int $risk_threshold
  * @property bool $auto_review_default
+ * @property ?array{title_contains?: string, body_contains?: string, min_changed_files?: int} $auto_review_conditions
  * @property bool $eco_mode
  * @property string $bot_handle
  * @property ?int $monthly_budget_cents
@@ -35,7 +36,7 @@ use Illuminate\Support\Str;
  * @property ?string $avatar_path
  */
 #[Hidden(['ai_api_key'])]
-#[Fillable(['name', 'slug', 'risk_threshold', 'auto_review_default', 'eco_mode', 'bot_handle', 'monthly_budget_cents', 'auto_join_domains', 'auto_join_enabled', 'auto_join_role', 'ai_provider', 'ai_api_key', 'review_model', 'eco_model', 'verifier_model', 'conversation_model', 'ai_efforts', 'avatar_path'])]
+#[Fillable(['name', 'slug', 'risk_threshold', 'auto_review_default', 'auto_review_conditions', 'eco_mode', 'bot_handle', 'monthly_budget_cents', 'auto_join_domains', 'auto_join_enabled', 'auto_join_role', 'ai_provider', 'ai_api_key', 'review_model', 'eco_model', 'verifier_model', 'conversation_model', 'ai_efforts', 'avatar_path'])]
 class Organization extends Model
 {
     /** @use HasFactory<OrganizationFactory> */
@@ -46,6 +47,7 @@ class Organization extends Model
         return [
             'risk_threshold' => 'integer',
             'auto_review_default' => 'boolean',
+            'auto_review_conditions' => 'array',
             'eco_mode' => 'boolean',
             'monthly_budget_cents' => 'integer',
             'auto_join_domains' => 'array',

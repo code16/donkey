@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['organization_id', 'github_installation_id', 'github_id', 'full_name', 'default_branch', 'is_private', 'auto_review_enabled', 'auto_docs_enabled', 'risk_threshold', 'dependencies_scanned_at', 'dependencies_commit_sha', 'composer_packages_count', 'dependencies_scan_error', 'security_branch'])]
+#[Fillable(['organization_id', 'github_installation_id', 'github_id', 'full_name', 'default_branch', 'is_private', 'auto_review_enabled', 'auto_review_conditions', 'auto_docs_enabled', 'risk_threshold', 'dependencies_scanned_at', 'dependencies_commit_sha', 'composer_packages_count', 'dependencies_scan_error', 'security_branch'])]
 class Repository extends Model
 {
     /** @use HasFactory<RepositoryFactory> */
@@ -22,6 +22,7 @@ class Repository extends Model
             'github_id' => 'integer',
             'is_private' => 'boolean',
             'auto_review_enabled' => 'boolean',
+            'auto_review_conditions' => 'array',
             'auto_docs_enabled' => 'boolean',
             'risk_threshold' => 'integer',
             'dependencies_scanned_at' => 'datetime',
@@ -115,6 +116,31 @@ class Repository extends Model
     public function autoReviewEnabled(): bool
     {
         return $this->auto_review_enabled ?? $this->organization->auto_review_default;
+    }
+
+    /**
+     * Whether a pull request meets every auto-review condition of this repository, falling back to the organization's (none set: always).
+     *
+     * @param  array<string, mixed>  $pullRequest  The "pull_request" object of a webhook payload.
+     */
+    public function pullRequestMatchesAutoReviewConditions(array $pullRequest): bool
+    {
+        $conditions = $this->auto_review_conditions ?? $this->organization->auto_review_conditions ?? [];
+
+        if (filled($conditions['title_contains'] ?? null) && !str_contains(mb_strtolower((string) ($pullRequest['title'] ?? '')), mb_strtolower($conditions['title_contains']))) {
+            return false;
+        }
+
+        if (filled($conditions['body_contains'] ?? null) && !str_contains(mb_strtolower((string) ($pullRequest['body'] ?? '')), mb_strtolower($conditions['body_contains']))) {
+            return false;
+        }
+
+        // GitHub sends changed_files on pull_request webhooks; missing means unknown, so don't block the review.
+        if (isset($conditions['min_changed_files'], $pullRequest['changed_files']) && $pullRequest['changed_files'] < $conditions['min_changed_files']) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

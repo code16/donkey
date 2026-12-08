@@ -44,6 +44,7 @@ class HandlePullRequestEvent
             && !$pullRequest->is_draft
             && !$pullRequest->auto_review_paused
             && $repository->autoReviewEnabled()
+            && $repository->pullRequestMatchesAutoReviewConditions($payload['pull_request'])
         ) {
             $this->startReview->handle($pullRequest, ReviewTrigger::Auto, $payload['sender']['login'] ?? null);
         }

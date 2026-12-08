@@ -58,6 +58,25 @@ it('resets overrides back to the organization default', function () {
         ->risk_threshold->toBeNull();
 });
 
+it('saves and clears auto-review conditions', function () {
+    [$member, $organization] = userInOrganization(OrganizationRole::Member);
+    $repository = repositoryFor($organization);
+
+    $component = Livewire::actingAs($member)
+        ->test('pages::repositories.index')
+        ->call('editAutoReviewConditions', $repository->id)
+        ->set('conditionTitleContains', ' thing ')
+        ->set('conditionMinChangedFiles', '3')
+        ->call('saveAutoReviewConditions')
+        ->assertHasNoErrors();
+
+    expect($repository->fresh()->auto_review_conditions)->toBe(['title_contains' => 'thing', 'min_changed_files' => 3]);
+
+    $component->set('conditionTitleContains', '')->set('conditionMinChangedFiles', '')->call('saveAutoReviewConditions');
+
+    expect($repository->fresh()->auto_review_conditions)->toBeNull();
+});
+
 it('rejects thresholds outside 0-100', function () {
     [$member, $organization] = userInOrganization(OrganizationRole::Member);
     $repository = repositoryFor($organization);

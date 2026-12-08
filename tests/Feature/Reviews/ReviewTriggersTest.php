@@ -111,6 +111,42 @@ it('skips drafts and repositories with auto-review off', function (array $prOver
     'auto-review disabled' => [[], false],
 ]);
 
+it('only auto-reviews pull requests meeting the repository conditions', function (array $prOverrides, int $expectedRuns) {
+    $this->repository->update(['auto_review_conditions' => ['title_contains' => 'billing', 'body_contains' => 'stripe', 'min_changed_files' => 4]]);
+
+    processEvent('pull_request', 'opened', $this->installation, [
+        'repository' => ['id' => $this->repository->github_id],
+        'pull_request' => pullRequestPayload($this->repository, ['body' => 'Uses Stripe', 'changed_files' => 4, ...$prOverrides]),
+    ]);
+
+    expect(ReviewRun::count())->toBe($expectedRuns);
+})->with([
+    'all met' => [['title' => 'Add BILLING'], 1],
+    'title missing' => [['title' => 'Fix typo'], 0],
+    'body missing' => [['body' => 'Uses PayPal'], 0],
+    'too few files' => [['changed_files' => 3], 0],
+]);
+
+it('falls back to the organization auto-review conditions', function () {
+    $this->repository->organization->update(['auto_review_conditions' => ['title_contains' => 'billing']]);
+
+    processEvent('pull_request', 'opened', $this->installation, [
+        'repository' => ['id' => $this->repository->github_id],
+        'pull_request' => pullRequestPayload($this->repository, ['title' => 'Fix typo']),
+    ]);
+
+    expect(ReviewRun::count())->toBe(0);
+
+    $this->repository->update(['auto_review_conditions' => ['title_contains' => 'typo']]);
+
+    processEvent('pull_request', 'synchronize', $this->installation, [
+        'repository' => ['id' => $this->repository->github_id],
+        'pull_request' => pullRequestPayload($this->repository, ['title' => 'Fix typo']),
+    ]);
+
+    expect(ReviewRun::count())->toBe(1);
+});
+
 it('marks merged pull requests', function () {
     processEvent('pull_request', 'closed', $this->installation, [
         'repository' => ['id' => $this->repository->github_id],
