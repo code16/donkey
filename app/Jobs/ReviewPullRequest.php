@@ -92,7 +92,7 @@ class ReviewPullRequest implements ShouldQueue
         $pullRequest = $run->pullRequest;
 
         if ($this->isSuperseded($run)) {
-            $this->finish($run, ReviewRunStatus::Superseded, 'Newer commits were pushed before this review started.');
+            $this->finish($run, ReviewRunStatus::Superseded, 'A newer commit was queued for review before this one started.');
 
             return;
         }
@@ -191,7 +191,7 @@ class ReviewPullRequest implements ShouldQueue
             $run->log(count($analysis->findings).' '.str('finding')->plural(count($analysis->findings))." proposed ({$analysis->inputTokens} tokens in, {$analysis->outputTokens} out)");
 
             if ($this->isSuperseded($run)) {
-                $this->finish($run, ReviewRunStatus::Superseded, 'Newer commits were pushed during the review.');
+                $this->finish($run, ReviewRunStatus::Superseded, 'A newer commit was queued for review during this one.');
                 rescue(fn () => $publisher->conclude($run, '⏭️ Newer commits were pushed; the latest commit will be reviewed instead.'));
                 $this->completeCheck($client, $run, 'cancelled', 'Superseded', 'A newer commit will be reviewed instead.');
 
@@ -489,9 +489,19 @@ class ReviewPullRequest implements ShouldQueue
         return str_contains($normalize(implode("\n", $file->commentableLines)), $normalize($finding->suggestion));
     }
 
+    /**
+     * A newer commit only supersedes this run once a review of it is queued: commits that don't trigger
+     * an auto-review (skip-ci, unmet conditions) must not cancel the review in flight.
+     */
     private function isSuperseded(ReviewRun $run): bool
     {
-        return $run->pullRequest->fresh()?->head_sha !== $run->head_sha;
+        $headSha = $run->pullRequest->fresh()?->head_sha;
+
+        return $headSha !== $run->head_sha && $run->pullRequest->reviewRuns()
+            ->where('head_sha', $headSha)
+            ->where('review_agent_id', $run->review_agent_id)
+            ->where('is_dry_run', $run->is_dry_run)
+            ->exists();
     }
 
     private function stage(ReviewRun $run, ReviewStage $stage): void

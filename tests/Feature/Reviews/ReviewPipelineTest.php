@@ -13,6 +13,16 @@ require_once __DIR__.'/ReviewTestHelpers.php';
 
 beforeEach(fn () => setUpReviewFixture($this));
 
+it('keeps reviewing when a newer commit will not be reviewed', function () {
+    fakeGitHubForReview();
+    CodeReviewer::fake();
+    $this->pullRequest->update(['head_sha' => str_repeat('d', 40)]);
+
+    runReview($this->run);
+
+    expect($this->run->fresh()->status)->toBe(ReviewRunStatus::Completed);
+});
+
 it('publishes findings above the threshold as inline comments with suggestions', function () {
     fakeGitHubForReview();
     CodeReviewer::fake([reviewerResponse([
@@ -47,10 +57,10 @@ it('publishes findings above the threshold as inline comments with suggestions',
 
     CodeReviewer::assertPrompted(fn ($prompt) => $prompt->contains('Always use parameter binding for SQL.')
         && $prompt->contains('    7 +         return DB::select')
-        && ! $prompt->contains('composer.lock'));
+        && !$prompt->contains('composer.lock'));
 
     Http::assertSent(function (Request $request) {
-        if (! str_ends_with($request->url(), '/pulls/7/reviews') || $request->method() !== 'POST') {
+        if (!str_ends_with($request->url(), '/pulls/7/reviews') || $request->method() !== 'POST') {
             return false;
         }
 
@@ -138,10 +148,11 @@ it('falls back to a summary-only review when GitHub rejects inline positions', f
         && str_contains($request['body'], '`app/Billing.php` L7'));
 });
 
-it('stops when newer commits have been pushed', function () {
+it('stops when a newer commit is queued for review', function () {
     fakeGitHubForReview();
     CodeReviewer::fake()->preventStrayPrompts();
     $this->pullRequest->update(['head_sha' => str_repeat('d', 40)]);
+    ReviewRun::factory()->for($this->pullRequest)->create(['head_sha' => str_repeat('d', 40), 'review_agent_id' => null, 'is_dry_run' => false]);
 
     runReview($this->run);
 
