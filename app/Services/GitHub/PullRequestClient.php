@@ -281,6 +281,17 @@ class PullRequestClient
     }
 
     /**
+     * Message of a commit.
+     */
+    public function commitMessage(PullRequest $pullRequest, string $sha): string
+    {
+        return (string) $this->request($pullRequest)
+            ->get($this->repoPath($pullRequest).'/commits/'.$sha)
+            ->throw()
+            ->json('commit.message');
+    }
+
+    /**
      * Paths of blob entries at a commit, in the order GitHub returned them.
      *
      * @return list<string>
