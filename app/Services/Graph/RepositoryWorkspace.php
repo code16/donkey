@@ -20,7 +20,9 @@ use Illuminate\Support\Str;
  */
 class RepositoryWorkspace
 {
-    public function __construct(private GitHubApp $github) {}
+    public function __construct(private GitHubApp $github)
+    {
+    }
 
     public function path(Repository $repository): string
     {
@@ -48,13 +50,14 @@ class RepositoryWorkspace
     {
         $directory = $this->path($repository);
 
-        if (! is_dir($directory.'/.git')) {
+        if (!is_dir($directory.'/.git')) {
             File::ensureDirectoryExists($directory);
             $this->git($repository, $directory, ['init', '--quiet']);
             $this->git($repository, $directory, ['remote', 'add', 'origin', $this->remoteUrl($repository)]);
         }
 
-        $this->git($repository, $directory, ['fetch', '--quiet', '--depth=1', '--no-tags', '--no-recurse-submodules', 'origin', $sha]);
+        // GitHub sometimes drops the stream mid-pack ("RPC failed; curl 92"): retry transient failures.
+        retry(3, fn () => $this->git($repository, $directory, ['fetch', '--quiet', '--depth=1', '--no-tags', '--no-recurse-submodules', 'origin', $sha]), 2000);
         $this->git($repository, $directory, ['checkout', '--quiet', '--force', '--detach', 'FETCH_HEAD']);
         $this->git($repository, $directory, ['clean', '--quiet', '-ffdx']);
 
@@ -82,7 +85,7 @@ class RepositoryWorkspace
         $result = $this->readOnlyGit($repository, $pathspec !== null && $pathspec !== '' ? [...$arguments, $pathspec] : $arguments);
 
         // git grep exits 1 when nothing matches.
-        if (! $result->successful()) {
+        if (!$result->successful()) {
             return [];
         }
 
@@ -139,13 +142,16 @@ class RepositoryWorkspace
             'GIT_TERMINAL_PROMPT' => '0',
             'GIT_LFS_SKIP_SMUDGE' => '1',
             'GIT_CONFIG_NOSYSTEM' => '1',
-            'GIT_CONFIG_COUNT' => '3',
+            'GIT_CONFIG_COUNT' => '4',
             'GIT_CONFIG_KEY_0' => "http.{$host}.extraheader",
             'GIT_CONFIG_VALUE_0' => 'AUTHORIZATION: basic '.base64_encode("x-access-token:{$token}"),
             'GIT_CONFIG_KEY_1' => 'core.hooksPath',
             'GIT_CONFIG_VALUE_1' => '/dev/null',
             'GIT_CONFIG_KEY_2' => 'advice.detachedHead',
             'GIT_CONFIG_VALUE_2' => 'false',
+            // HTTP/2 streams to GitHub get cancelled on large packs; HTTP/1.1 is reliable.
+            'GIT_CONFIG_KEY_3' => 'http.version',
+            'GIT_CONFIG_VALUE_3' => 'HTTP/1.1',
         ];
     }
 
