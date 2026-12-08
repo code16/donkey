@@ -35,7 +35,8 @@ class CodeExplorer
         private string $headSha,
         private ?RepositoryGraph $graph = null,
         private ?Closure $log = null,
-    ) {}
+    ) {
+    }
 
     /**
      * @return list<Tool>
@@ -52,6 +53,10 @@ class CodeExplorer
 
         if ($content === null) {
             return $this->logged('read_file', $path, 'not found', "No file at {$path} in the pull request head.");
+        }
+
+        if (str_contains($content, "\0")) {
+            return $this->logged('read_file', $path, 'binary', "{$path} is a binary file and can't be read.");
         }
 
         $lines = preg_split('/\R/', rtrim($content, "\n")) ?: [];
@@ -147,6 +152,7 @@ class CodeExplorer
             rescue(fn () => ($this->log)(Str::limit("{$tool} {$arguments}", 200).' → '.$outcome));
         }
 
-        return $result;
+        // Tool results are JSON-encoded for the model: invalid UTF-8 (e.g. a Latin-1 file) would fail the whole review.
+        return mb_scrub($result, 'UTF-8');
     }
 }
