@@ -229,6 +229,10 @@ class ReviewPullRequest implements ShouldQueue
             $this->finish($run, ReviewRunStatus::Completed);
 
             $published = $findings->where('status', FindingStatus::Published)->count();
+
+            if ($published === 0) {
+                $publisher->acknowledgeCleanReview($run);
+            }
             $this->completeCheck(
                 $client,
                 $run,

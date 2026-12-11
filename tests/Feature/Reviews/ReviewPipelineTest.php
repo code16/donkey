@@ -23,6 +23,17 @@ it('keeps reviewing when a newer commit will not be reviewed', function () {
     expect($this->run->fresh()->status)->toBe(ReviewRunStatus::Completed);
 });
 
+it('answers the comment that requested a review that found nothing', function () {
+    fakeGitHubForReview();
+    CodeReviewer::fake([reviewerResponse([])]);
+    $this->run->update(['trigger_comment_id' => 444, 'triggered_by' => 'grace']);
+
+    runReview($this->run);
+
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/issues/comments/444/reactions') && $request['content'] === '+1');
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/issues/7/comments') && str_starts_with($request['body'], '@grace ') && str_contains($request['body'], 'no new issues'));
+});
+
 it('publishes findings above the threshold as inline comments with suggestions', function () {
     fakeGitHubForReview();
     CodeReviewer::fake([reviewerResponse([

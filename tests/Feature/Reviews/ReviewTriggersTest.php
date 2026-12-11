@@ -213,7 +213,8 @@ it('starts a full review from a PR comment and reacts to it', function () {
 
     expect($run->trigger)->toBe(ReviewTrigger::Comment)
         ->and($run->is_full)->toBeTrue()
-        ->and($run->triggered_by)->toBe('grace');
+        ->and($run->triggered_by)->toBe('grace')
+        ->and($run->trigger_comment_id)->toBe(555);
 
     Http::assertSent(fn ($request) => str_ends_with($request->url(), '/repos/acme/app/issues/comments/555/reactions')
         && $request['content'] === 'eyes');

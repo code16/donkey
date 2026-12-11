@@ -87,6 +87,7 @@ class BotCommandHandler
             $comment->authorLogin,
             $command->isFullReview(),
             source: (string) $comment->commentId,
+            requestedIn: $comment,
         );
     }
 
@@ -114,6 +115,7 @@ class BotCommandHandler
             $comment->authorLogin,
             source: (string) $comment->commentId,
             agent: $agent,
+            requestedIn: $comment,
         );
     }
 

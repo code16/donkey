@@ -67,6 +67,35 @@ class ReviewPublisher
     }
 
     /**
+     * Tell whoever asked for the review in a comment that it found nothing: editing the summary comment
+     * notifies no one, so without this they never learn the review is over. Best effort.
+     */
+    public function acknowledgeCleanReview(ReviewRun $run): void
+    {
+        if ($run->is_dry_run || $run->trigger_comment_id === null) {
+            return;
+        }
+
+        try {
+            $pullRequest = $run->pullRequest;
+            $inThread = $run->trigger_thread_comment_id !== null;
+
+            $inThread
+                ? $this->client->reactToReviewComment($pullRequest, $run->trigger_comment_id, '+1')
+                : $this->client->reactToComment($pullRequest, $run->trigger_comment_id, '+1');
+
+            $body = ($inThread || $run->triggered_by === null ? '' : "@{$run->triggered_by} ")
+                .'Review of `'.substr($run->head_sha, 0, 7).'` done: no new issues found. 👍';
+
+            $inThread
+                ? $this->client->replyToReviewComment($pullRequest, $run->trigger_thread_comment_id, $body)
+                : $this->client->createIssueComment($pullRequest, $body);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    /**
      * @param  Collection<int, ReviewFinding>  $toPublish
      */
     private function publishInlineReview(ReviewRun $run, Collection $toPublish): void
