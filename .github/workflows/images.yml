@@ -1,9 +1,9 @@
-# Builds the production images once and publishes them to GHCR; servers only `docker compose pull`.
-name: Images
+# On every push to `production`: build the images once, publish them to GHCR, then trigger the Forge deployment (forge-deploy.sh).
+name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [production]
   workflow_dispatch:
 
 permissions:
@@ -36,3 +36,12 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+  deploy:
+    needs: push
+    runs-on: ubuntu-latest
+    concurrency: production-deploy
+    steps:
+      # Forge's auto-deploy stays off: it would deploy before the images exist.
+      - name: Trigger the Forge deployment
+        run: curl -fsS -X POST "${{ secrets.FORGE_DEPLOY_TRIGGER_URL }}"

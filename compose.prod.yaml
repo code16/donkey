@@ -1,5 +1,5 @@
 # Production stack: cp .env.docker.example .env, fill it in, then `docker compose up -d --build` (or ./deploy.sh to pull CI images).
-# Images are built by CI (.github/workflows/images.yml) and published to GHCR:
+# Images are built by CI on pushes to `production` (.github/workflows/images.yml) and published to GHCR:
 #   ./deploy.sh [tag]                                                         pull and restart (no build on the server)
 #   docker compose up -d --build                                              build locally instead (.env sets COMPOSE_FILE)
 # The `web` service listens on 127.0.0.1:DONKEY_PORT (default 8090): put a TLS-terminating reverse proxy (nginx, Caddy, Traefik...) in front of it.
